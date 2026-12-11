@@ -443,10 +443,12 @@ impl Default for Network {
     fn default() -> Self {
         Self {
             interfaces: Vec::new(),
-            hide_prefixes: ["veth", "docker", "br-", "virbr", "tun", "tap"]
-                .iter()
-                .map(|s| s.to_string())
-                .collect(),
+            hide_prefixes: [
+                "veth", "docker", "br-", "virbr", "tun", "tap", "utun", "awdl", "llw",
+            ]
+            .iter()
+            .map(|s| s.to_string())
+            .collect(),
             show_loopback: false,
             primary: "auto".to_string(),
         }

@@ -210,7 +210,7 @@ primary = "/"
 # Interfaces to show. Empty means every interface that is up.
 interfaces = []
 # Interface prefixes that are never shown.
-hide_prefixes = ["veth", "docker", "br-", "virbr", "tun", "tap"]
+hide_prefixes = ["veth", "docker", "br-", "virbr", "tun", "tap", "utun", "awdl", "llw"]
 show_loopback = false
 # The interface behind the network graph. "auto" picks the busiest one.
 primary = "auto"

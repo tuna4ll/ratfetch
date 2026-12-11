@@ -69,7 +69,9 @@ pub fn collect_static() -> Static {
         ("Metro", "Desktop Window Manager")
     };
 
-    let os_name = System::long_os_version().unwrap_or_else(|| std::env::consts::OS.to_string());
+    let os_name = macos_release_name(
+        System::long_os_version().unwrap_or_else(|| std::env::consts::OS.to_string()),
+    );
 
     Static {
         distro_id: logo_id(build).to_string(),
@@ -92,6 +94,22 @@ pub fn collect_static() -> Static {
         } else {
             String::new()
         },
+    }
+}
+
+/// Adds the release name sysinfo's table does not know yet.
+fn macos_release_name(name: String) -> String {
+    let Some(version) = name.strip_prefix("macOS ") else {
+        return name;
+    };
+    let release = match version.split('.').next() {
+        Some("26") => "Tahoe",
+        _ => return name,
+    };
+    if name.contains(release) {
+        name
+    } else {
+        format!("{name} {release}")
     }
 }
 
@@ -373,12 +391,15 @@ impl Sampler {
 
         let (disks, disk_io) = disks(&self.disks, &cfg.disks, elapsed);
         let nets = interfaces(&self.nets, &cfg.network, elapsed);
-        let (procs, proc_total, thread_total) = processes(&self.sys, &cfg.processes);
+        // sysinfo's first reading has no interval behind it, so like the
+        // Linux sampler the first sample reports no CPU use at all.
+        let measured = elapsed > 0.0;
+        let (procs, proc_total, thread_total) = processes(&self.sys, &cfg.processes, measured);
         let load = System::load_average();
 
         Dynamic {
             uptime: System::uptime(),
-            cpu: cpu_usage(&self.sys),
+            cpu: cpu_usage(&self.sys, measured),
             mem: memory(&self.sys),
             disks,
             disk_io,
@@ -410,7 +431,14 @@ fn disk_refresh() -> DiskRefreshKind {
     DiskRefreshKind::nothing().with_storage().with_io_usage()
 }
 
-fn cpu_usage(sys: &System) -> cpu::CpuUsage {
+fn cpu_usage(sys: &System, measured: bool) -> cpu::CpuUsage {
+    let percent = |value: f32| {
+        if measured {
+            (value as f64).clamp(0.0, 100.0)
+        } else {
+            0.0
+        }
+    };
     let cpus = sys.cpus();
     let clocks: Vec<f64> = cpus
         .iter()
@@ -418,11 +446,8 @@ fn cpu_usage(sys: &System) -> cpu::CpuUsage {
         .filter(|f| *f > 0.0)
         .collect();
     cpu::CpuUsage {
-        total: (sys.global_cpu_usage() as f64).clamp(0.0, 100.0),
-        per_core: cpus
-            .iter()
-            .map(|c| (c.cpu_usage() as f64).clamp(0.0, 100.0))
-            .collect(),
+        total: percent(sys.global_cpu_usage()),
+        per_core: cpus.iter().map(|c| percent(c.cpu_usage())).collect(),
         freq_mhz: (!clocks.is_empty()).then(|| clocks.iter().sum::<f64>() / clocks.len() as f64),
     }
 }
@@ -592,6 +617,7 @@ fn state_char(status: ProcessStatus) -> char {
 fn processes(
     sys: &System,
     cfg: &crate::config::model::Processes,
+    measured: bool,
 ) -> (Vec<procs::Process>, usize, usize) {
     let me = sys
         .process(Pid::from_u32(std::process::id()))
@@ -622,7 +648,11 @@ fn processes(
             name: p.name().to_string_lossy().into_owned(),
             command,
             state: state_char(p.status()),
-            cpu: (p.cpu_usage() as f64).max(0.0),
+            cpu: if measured {
+                (p.cpu_usage() as f64).max(0.0)
+            } else {
+                0.0
+            },
             memory: p.memory(),
             threads: threads.get(&pid).copied().unwrap_or(0),
             uid: user.map_or(0, uid_number),
@@ -811,6 +841,26 @@ mod tests {
         for build in [19045, 22631] {
             assert!(crate::logo::find(logo_id(build)).is_some());
         }
+    }
+
+    #[test]
+    fn new_macos_releases_get_their_name() {
+        assert_eq!(
+            macos_release_name("macOS 26.7.2".into()),
+            "macOS 26.7.2 Tahoe"
+        );
+        assert_eq!(
+            macos_release_name("macOS 26.1 Tahoe".into()),
+            "macOS 26.1 Tahoe"
+        );
+        assert_eq!(
+            macos_release_name("macOS 15.8.3 Sequoia".into()),
+            "macOS 15.8.3 Sequoia"
+        );
+        assert_eq!(
+            macos_release_name("Windows 11 Pro".into()),
+            "Windows 11 Pro"
+        );
     }
 
     #[test]
