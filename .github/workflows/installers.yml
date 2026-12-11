@@ -1,0 +1,62 @@
+name: installers
+
+# Runs the published one-liners against the published release, on every
+# platform they support: the end-to-end check a user's first run depends on.
+# Chained on the release workflow: a release created with GITHUB_TOKEN does
+# not fire `release` events.
+on:
+  workflow_run:
+    workflows: [release]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release to install, e.g. v0.3.0 (empty: latest)"
+        required: false
+
+jobs:
+  unix:
+    name: install.sh (${{ matrix.os }})
+    # Only after a tag push that published; a pull request's dry run did not.
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-15-intel]
+    steps:
+      - name: Install
+        env:
+          RATFETCH_VERSION: ${{ inputs.tag || github.event.workflow_run.head_branch }}
+        run: curl -fsSL https://tuna4ll.github.io/ratfetch/install.sh | sh
+
+      - name: Run
+        run: |
+          "$HOME/.local/bin/ratfetch" --version
+          "$HOME/.local/bin/ratfetch" --format plain
+
+  windows:
+    name: install.ps1 (${{ matrix.os }})
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+    steps:
+      - name: Install
+        shell: pwsh
+        env:
+          RATFETCH_VERSION: ${{ inputs.tag || github.event.workflow_run.head_branch }}
+        run: irm https://tuna4ll.github.io/ratfetch/install.ps1 | iex
+
+      - name: Run
+        shell: pwsh
+        run: |
+          $exe = Join-Path $env:LOCALAPPDATA "Programs\ratfetch\ratfetch.exe"
+          & $exe --version
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          & $exe --format plain
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          # The installer added itself to the user PATH for new shells.
+          if (-not ([Environment]::GetEnvironmentVariable("Path", "User") -split ";" -contains (Split-Path $exe))) { exit 1 }
