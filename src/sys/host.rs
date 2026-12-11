@@ -18,7 +18,7 @@ const PLACEHOLDERS: [&str; 12] = [
     "oem",
 ];
 
-fn meaningful(value: &str) -> Option<String> {
+pub(crate) fn meaningful(value: &str) -> Option<String> {
     let trimmed = value.trim();
     if trimmed.is_empty() || PLACEHOLDERS.contains(&trimmed.to_ascii_lowercase().as_str()) {
         None

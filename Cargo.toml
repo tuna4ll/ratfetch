@@ -1,6 +1,6 @@
 [package]
 name = "ratfetch"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 # Set by ratatui 0.30, which is the highest MSRV in the dependency tree.
 rust-version = "1.88"
@@ -37,3 +37,22 @@ lto = "thin"
 codegen-units = 1
 strip = true
 panic = "abort"
+
+# Linux reads /proc and /sys directly; the other platforms go through sysinfo.
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+sysinfo = { version = "0.38.4", default-features = false, features = ["system", "disk", "network", "component"] }
+
+# Already in the tree through sysinfo; used directly for the battery.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFBase", "CFNumber", "CFString"] }
+objc2-io-kit = { version = "0.3", default-features = false, features = ["std", "libc"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Globalization",
+    "Win32_Graphics_Gdi",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_Power",
+    "Win32_System_Threading",
+] }

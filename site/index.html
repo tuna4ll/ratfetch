@@ -64,7 +64,7 @@
 <body>
 <main>
   <h1>rat<span>fetch</span></h1>
-  <p class="tagline">A system fetch that does not stop at one frame. Linux, terminal, live.</p>
+  <p class="tagline">A system fetch that does not stop at one frame. Linux, macOS and Windows. Terminal, live.</p>
 
   <div class="cmd">
     <span class="prompt">$</span>
@@ -72,9 +72,18 @@
     <button type="button" id="copy">copy</button>
   </div>
   <p class="note">
-    Detects your architecture and libc, verifies the release checksum, and installs into
+    Linux and macOS. Detects your platform, verifies the release checksum, and installs into
     <code>~/.local/bin</code> (or <code>/usr/local/bin</code> as root).
     Prefer to read it first? <a href="install.sh">install.sh</a>.
+  </p>
+  <p class="note">On Windows, in PowerShell:</p>
+  <div class="cmd">
+    <span class="prompt">&gt;</span>
+    <code>irm https://tuna4ll.github.io/ratfetch/install.ps1 | iex</code>
+  </div>
+  <p class="note">
+    Installs into <code>%LOCALAPPDATA%\Programs\ratfetch</code> and adds it to your user PATH.
+    Read it first: <a href="install.ps1">install.ps1</a>.
   </p>
 
   <h2>What it does</h2>
@@ -83,7 +92,7 @@
     <li><b>527 logos</b>, vendored from fastfetch with their original colour palettes.</li>
     <li><b>Four tabs</b> — overview, processes, filesystems, interfaces.</li>
     <li><b>13 themes</b>, plus per-role colour overrides.</li>
-    <li><b>No <code>sysinfo</code> crate.</b> <code>/proc</code> and <code>/sys</code> are read directly.</li>
+    <li><b>Linux, macOS and Windows.</b> On Linux, <code>/proc</code> and <code>/sys</code> are read directly.</li>
   </ul>
 
   <img src="https://github.com/user-attachments/assets/eadefa47-c392-423c-9c4d-99c015d117f6"
@@ -91,7 +100,7 @@
 
   <h2>Other ways to install</h2>
 <pre># a specific version, or a different directory
-RATFETCH_VERSION=v0.2.0 sh -c "$(curl -fsSL https://tuna4ll.github.io/ratfetch/install.sh)"
+RATFETCH_VERSION=v0.3.0 sh -c "$(curl -fsSL https://tuna4ll.github.io/ratfetch/install.sh)"
 RATFETCH_INSTALL_DIR=~/bin sh -c "$(curl -fsSL https://tuna4ll.github.io/ratfetch/install.sh)"
 
 # manual setup, from source — needs Rust 1.88+
@@ -109,7 +118,7 @@ ratfetch --generate-config     # a fully commented config.toml</pre>
 
   <footer>
     <a href="https://github.com/tuna4ll/ratfetch">github.com/tuna4ll/ratfetch</a> ·
-    MIT · Linux only
+    MIT · Linux, macOS, Windows
   </footer>
 </main>
 <script>

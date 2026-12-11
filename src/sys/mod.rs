@@ -4,6 +4,11 @@
 //! program runs are collected once into [`Static`]; everything else is
 //! re-read each tick into [`Dynamic`] by a [`Sampler`], which keeps the
 //! previous reading so it can turn counters into rates.
+//!
+//! That is the Linux story. macOS and Windows have no `/proc`, so
+//! [`portable`] fills the same structures from `sysinfo` and a few native
+//! calls; the Linux readers still compile there but sit unused.
+#![cfg_attr(not(target_os = "linux"), allow(dead_code))]
 
 pub mod battery;
 pub mod cpu;
@@ -16,6 +21,8 @@ pub mod mem;
 pub mod net;
 pub mod os;
 pub mod packages;
+#[cfg(not(target_os = "linux"))]
+mod portable;
 pub mod procs;
 pub mod temp;
 pub mod time;
@@ -24,7 +31,7 @@ use std::fs;
 use std::path::Path;
 use std::time::Instant;
 
-use crate::config::model::{Config, Disks as DiskCfg, Network as NetCfg};
+use crate::config::model::{Disks as DiskCfg, Network as NetCfg};
 
 /// Facts that are read once at startup.
 #[derive(Debug, Clone, Default)]
@@ -50,6 +57,13 @@ pub struct Static {
 
 impl Static {
     /// Collects everything that does not change while the program runs.
+    #[cfg(not(target_os = "linux"))]
+    pub fn collect() -> Self {
+        portable::collect_static()
+    }
+
+    /// Collects everything that does not change while the program runs.
+    #[cfg(target_os = "linux")]
     pub fn collect() -> Self {
         let release = os::Release::load();
         let env = desktop::Environment::detect();
@@ -125,8 +139,12 @@ impl Dynamic {
     }
 }
 
+#[cfg(not(target_os = "linux"))]
+pub use portable::Sampler;
+
 /// Produces [`Dynamic`] snapshots, remembering the previous reading so that
 /// counters can be turned into per-second rates.
+#[cfg(target_os = "linux")]
 pub struct Sampler {
     cpu: cpu::Sampler,
     net: net::Sampler,
@@ -135,6 +153,7 @@ pub struct Sampler {
     last: Option<Instant>,
 }
 
+#[cfg(target_os = "linux")]
 impl Sampler {
     pub fn new() -> Self {
         Self {
@@ -150,7 +169,7 @@ impl Sampler {
     ///
     /// The first call has no previous sample to subtract from, so rates and
     /// CPU percentages come back as zero; that resolves itself one tick later.
-    pub fn sample(&mut self, cfg: &Config) -> Dynamic {
+    pub fn sample(&mut self, cfg: &crate::config::model::Config) -> Dynamic {
         let now = Instant::now();
         let elapsed = self
             .last
@@ -183,11 +202,53 @@ impl Sampler {
     }
 }
 
+#[cfg(target_os = "linux")]
 impl Default for Sampler {
     fn default() -> Self {
         Self::new()
     }
 }
+
+/// Asks a process to exit: `SIGTERM` on Unix, `TerminateProcess` on Windows.
+pub fn terminate(pid: i32) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        // SAFETY: kill does not dereference pointers; it reports failure.
+        if unsafe { libc::kill(pid, libc::SIGTERM) } == 0 {
+            return Ok(());
+        }
+        Err(std::io::Error::last_os_error())
+    }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::CloseHandle;
+        use windows_sys::Win32::System::Threading::{
+            OpenProcess, TerminateProcess, PROCESS_TERMINATE,
+        };
+        // SAFETY: the handle is checked for null and closed exactly once.
+        unsafe {
+            let handle = OpenProcess(PROCESS_TERMINATE, 0, pid as u32);
+            if handle.is_null() {
+                return Err(std::io::Error::last_os_error());
+            }
+            let ok = TerminateProcess(handle, 1) != 0;
+            let error = std::io::Error::last_os_error();
+            CloseHandle(handle);
+            if ok {
+                Ok(())
+            } else {
+                Err(error)
+            }
+        }
+    }
+}
+
+/// What [`terminate`] sends, for the confirmation prompt and status line.
+pub const TERMINATE_SIGNAL: &str = if cfg!(windows) {
+    "TerminateProcess"
+} else {
+    "SIGTERM"
+};
 
 // -------------------------------------------------------------- utilities --
 
@@ -201,6 +262,50 @@ pub(crate) fn read_trimmed(path: impl AsRef<Path>) -> Option<String> {
     } else {
         Some(s.to_string())
     }
+}
+
+/// Runs a command with a short leash and returns what it printed.
+///
+/// Anything that fails, is missing, or takes too long gives `None`; this is
+/// only ever used at startup, for facts no file or API exposes cheaply.
+pub(crate) fn run(program: &str, args: &[&str]) -> Option<String> {
+    use std::io::Read;
+    use std::process::{Command, Stdio};
+    use std::time::Duration;
+
+    let mut child = Command::new(program)
+        .args(args)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .stdin(Stdio::null())
+        .spawn()
+        .ok()?;
+
+    // Drain stdout on a thread: a child that fills the pipe would otherwise
+    // block forever and only be reaped by the deadline.
+    let mut stdout = child.stdout.take()?;
+    let reader = std::thread::spawn(move || {
+        let mut out = String::new();
+        let _ = stdout.read_to_string(&mut out);
+        out
+    });
+
+    // Poll rather than wait, so a hung tool cannot hang the program.
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
+    reader.join().ok()
 }
 
 /// Reads a file containing a single integer.
@@ -231,6 +336,7 @@ pub(crate) fn split_kv(line: &str) -> Option<(&str, &str)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::model::Config;
 
     #[test]
     fn percent_handles_zero_total() {
@@ -259,7 +365,6 @@ mod tests {
     }
 
     #[test]
-    #[cfg(target_os = "linux")]
     fn a_full_sample_succeeds_on_this_machine() {
         let cfg = Config::default();
         let mut s = Sampler::new();

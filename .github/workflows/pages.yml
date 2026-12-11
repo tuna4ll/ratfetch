@@ -6,6 +6,7 @@ on:
     paths:
       - "site/**"
       - "install.sh"
+      - "install.ps1"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
@@ -39,6 +40,7 @@ jobs:
           cp -r site/. _site/
           # Served at /ratfetch/install.sh — the URL the README advertises.
           cp install.sh _site/install.sh
+          cp install.ps1 _site/install.ps1
 
       - uses: actions/configure-pages@v5
 

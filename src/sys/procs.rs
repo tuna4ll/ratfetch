@@ -106,14 +106,23 @@ pub struct Sampler {
 
 impl Sampler {
     pub fn new() -> Self {
-        // SAFETY: sysconf reads static system parameters.
-        let ticks = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
-        let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
+        // SAFETY: sysconf and geteuid only read static process parameters.
+        #[cfg(unix)]
+        let (ticks, page, uid) = unsafe {
+            (
+                libc::sysconf(libc::_SC_CLK_TCK),
+                libc::sysconf(libc::_SC_PAGESIZE),
+                libc::geteuid(),
+            )
+        };
+        // Never read off Unix; the portable sampler replaces this one.
+        #[cfg(not(unix))]
+        let (ticks, page, uid) = (0, 0, 0);
         Self {
             prev: HashMap::new(),
             ticks_per_sec: if ticks > 0 { ticks as f64 } else { 100.0 },
             page_size: if page > 0 { page as u64 } else { 4096 },
-            uid: unsafe { libc::geteuid() },
+            uid,
             last_total: 0,
             last_threads: 0,
         }

@@ -387,6 +387,10 @@ fn write_diagnostics(mut out: impl Write, app: &App) -> io::Result<()> {
         }
     }
 
+    // Elsewhere the collectors go through sysinfo, with no paths to check.
+    #[cfg(not(target_os = "linux"))]
+    writeln!(out, "collectors: sysinfo")?;
+    #[cfg(target_os = "linux")]
     for (name, path, optional) in [
         ("cpu", "/proc/stat", false),
         ("memory", "/proc/meminfo", false),

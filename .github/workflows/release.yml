@@ -3,6 +3,9 @@ name: release
 on:
   push:
     tags: ["v*"]
+  # A dry run: build and package every target, publish nothing.
+  pull_request:
+    paths: [".github/workflows/release.yml"]
   workflow_dispatch:
     inputs:
       tag:
@@ -30,6 +33,17 @@ jobs:
           - target: aarch64-unknown-linux-musl
             os: ubuntu-24.04-arm
             apt: musl-tools
+          - target: x86_64-apple-darwin
+            os: macos-15-intel
+          - target: aarch64-apple-darwin
+            os: macos-latest
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+          - target: aarch64-pc-windows-msvc
+            os: windows-11-arm
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v5
         with:
@@ -56,13 +70,27 @@ jobs:
         id: package
         run: |
           version="${{ inputs.tag || github.ref_name }}"
+          # A pull request's ref is "N/merge", which is no file name.
+          version="${version//\//-}"
           name="ratfetch-${version}-${{ matrix.target }}"
           mkdir -p "dist/${name}"
-          cp "target/${{ matrix.target }}/release/ratfetch" "dist/${name}/"
           cp README.md LICENSE "dist/${name}/"
           cp assets/config.template.toml "dist/${name}/config.example.toml"
-          tar -czf "dist/${name}.tar.gz" -C dist "${name}"
-          sha256sum "dist/${name}.tar.gz" > "dist/${name}.tar.gz.sha256"
+          # Windows gets a zip, which it opens natively; the rest a tarball.
+          if [ "${RUNNER_OS}" = "Windows" ]; then
+            cp "target/${{ matrix.target }}/release/ratfetch.exe" "dist/${name}/"
+            archive="${name}.zip"
+            (cd dist && 7z a -tzip "${archive}" "${name}" > /dev/null)
+          else
+            cp "target/${{ matrix.target }}/release/ratfetch" "dist/${name}/"
+            archive="${name}.tar.gz"
+            tar -czf "dist/${archive}" -C dist "${name}"
+          fi
+          # macOS ships shasum rather than sha256sum; the output format matches.
+          if command -v sha256sum > /dev/null; then sum=sha256sum; else sum="shasum -a 256"; fi
+          (cd dist && $sum "${archive}" > "${archive}.sha256" && $sum -c "${archive}.sha256")
+          # Every target builds on its own architecture, so the binary can run.
+          "dist/${name}/ratfetch" --version
           echo "name=${name}" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@v4
@@ -70,12 +98,14 @@ jobs:
           name: ${{ steps.package.outputs.name }}
           path: |
             dist/*.tar.gz
+            dist/*.zip
             dist/*.sha256
           if-no-files-found: error
 
   release:
     name: publish the github release
     needs: build
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     # Needed for the built-in GITHUB_TOKEN to create a release.
     permissions:
@@ -87,7 +117,7 @@ jobs:
           merge-multiple: true
 
       - name: Collect checksums
-        run: cat dist/*.sha256 | sed 's| dist/| |' > dist/SHA256SUMS
+        run: cat dist/*.sha256 > dist/SHA256SUMS
 
       - uses: softprops/action-gh-release@v2
         with:
@@ -95,6 +125,7 @@ jobs:
           generate_release_notes: true
           files: |
             dist/*.tar.gz
+            dist/*.zip
             dist/SHA256SUMS
 
   crates-io:
@@ -104,7 +135,7 @@ jobs:
     # Opt in by setting the repository variable PUBLISH_TO_CRATES_IO to "true"
     # and adding the CARGO_REGISTRY_TOKEN secret. Without both, this is skipped
     # rather than failed.
-    if: vars.PUBLISH_TO_CRATES_IO == 'true'
+    if: github.event_name != 'pull_request' && vars.PUBLISH_TO_CRATES_IO == 'true'
     steps:
       - uses: actions/checkout@v5
         with:

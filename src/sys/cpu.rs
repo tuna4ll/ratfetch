@@ -82,7 +82,7 @@ impl CpuInfo {
 }
 
 /// Strips the marketing noise vendors put in `model name`.
-fn tidy_model(raw: &str) -> String {
+pub(crate) fn tidy_model(raw: &str) -> String {
     let mut s = raw.to_string();
     // Order matters: the compound forms have to go before their pieces, or
     // stripping "(TM)" first would leave a bare "Core" behind.
@@ -113,13 +113,7 @@ fn tidy_model(raw: &str) -> String {
 }
 
 fn count_online_cpus() -> usize {
-    // SAFETY: sysconf only reads a static system parameter.
-    let n = unsafe { libc::sysconf(libc::_SC_NPROCESSORS_ONLN) };
-    if n > 0 {
-        n as usize
-    } else {
-        1
-    }
+    std::thread::available_parallelism().map_or(1, usize::from)
 }
 
 /// Highest advertised clock, in MHz.

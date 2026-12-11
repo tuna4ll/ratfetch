@@ -529,18 +529,14 @@ impl App {
                     .map(|process| (process.pid, process.name.clone()));
                 self.show_signal_confirm = false;
                 if let Some((pid, name)) = selected {
-                    // SAFETY: kill does not dereference pointers; it reports failure.
-                    let result = unsafe { libc::kill(pid, libc::SIGTERM) };
-                    if result == 0 {
-                        self.set_status(format!("sent SIGTERM to {name} ({pid})"), false);
-                    } else {
-                        self.set_status(
-                            format!(
-                                "cannot signal {name} ({pid}): {}",
-                                std::io::Error::last_os_error()
-                            ),
-                            true,
-                        );
+                    let signal = crate::sys::TERMINATE_SIGNAL;
+                    match crate::sys::terminate(pid) {
+                        Ok(()) => {
+                            self.set_status(format!("sent {signal} to {name} ({pid})"), false)
+                        }
+                        Err(error) => {
+                            self.set_status(format!("cannot signal {name} ({pid}): {error}"), true)
+                        }
                     }
                 }
             }

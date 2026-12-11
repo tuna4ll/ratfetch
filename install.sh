@@ -33,7 +33,11 @@ need() { command -v "$1" >/dev/null 2>&1 || die "\`$1\` is required but not inst
 
 # --- what are we running on -------------------------------------------------
 
-[ "$(uname -s)" = "Linux" ] || die "ratfetch is Linux only — the collectors read /proc and /sys."
+case "$(uname -s)" in
+    Linux) os=linux ;;
+    Darwin) os=macos ;;
+    *) die "unsupported OS: $(uname -s). On Windows, use install.ps1 instead." ;;
+esac
 
 case "$(uname -m)" in
     x86_64 | amd64) arch=x86_64 ;;
@@ -41,18 +45,25 @@ case "$(uname -m)" in
     *) die "unsupported architecture: $(uname -m). Build from source: cargo install --git https://github.com/$REPO" ;;
 esac
 
-# musl systems (Alpine, Void musl, …) cannot run the gnu build; glibc systems
-# can run either, and the gnu build is the better citizen there.
-libc=gnu
-if ldd --version 2>&1 | grep -qi musl; then
-    libc=musl
+if [ "$os" = macos ]; then
+    # A shell under Rosetta reports x86_64; the native build is the better pick.
+    if [ "$arch" = x86_64 ] && [ "$(sysctl -n sysctl.proc_translated 2>/dev/null)" = 1 ]; then
+        arch=aarch64
+    fi
+    target="${arch}-apple-darwin"
 else
-    for loader in /lib/ld-musl-*; do
-        [ -e "$loader" ] && libc=musl
-    done
+    # musl systems (Alpine, Void musl, …) cannot run the gnu build; glibc
+    # systems can run either, and the gnu build is the better citizen there.
+    libc=gnu
+    if ldd --version 2>&1 | grep -qi musl; then
+        libc=musl
+    else
+        for loader in /lib/ld-musl-*; do
+            [ -e "$loader" ] && libc=musl
+        done
+    fi
+    target="${arch}-unknown-linux-${libc}"
 fi
-
-target="${arch}-unknown-linux-${libc}"
 
 # --- how do we fetch --------------------------------------------------------
 
@@ -68,7 +79,14 @@ fi
 
 need tar
 need mktemp
-need sha256sum
+# macOS has shasum rather than sha256sum; both print "<hash>  <file>".
+if command -v sha256sum >/dev/null 2>&1; then
+    sha256() { sha256sum "$1"; }
+elif command -v shasum >/dev/null 2>&1; then
+    sha256() { shasum -a 256 "$1"; }
+else
+    die "neither sha256sum nor shasum found."
+fi
 
 # --- which version ----------------------------------------------------------
 
@@ -100,7 +118,7 @@ fetch_to "$base/SHA256SUMS" "$tmp/SHA256SUMS" 2>/dev/null \
     || die "could not download SHA256SUMS — refusing an unverified install."
 expected=$(grep " ${name}.tar.gz\$" "$tmp/SHA256SUMS" | cut -d' ' -f1 || true)
 [ -n "$expected" ] || die "SHA256SUMS has no entry for ${name}.tar.gz."
-actual=$(sha256sum "$tmp/${name}.tar.gz" | cut -d' ' -f1)
+actual=$(sha256 "$tmp/${name}.tar.gz" | cut -d' ' -f1)
 [ "$expected" = "$actual" ] || die "checksum mismatch for ${name}.tar.gz — refusing to install."
 ok "checksum verified"
 
