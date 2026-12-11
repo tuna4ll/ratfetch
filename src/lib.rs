@@ -3,7 +3,7 @@
 //! The crate is split into four layers:
 //!
 //! - [`config`] parses and validates `config.toml`,
-//! - [`sys`] reads `/proc` and `/sys` into plain data,
+//! - [`sys`] reads `/proc` and `/sys` (or `sysinfo` off Linux) into plain data,
 //! - [`app`] holds the sampled state and the event loop,
 //! - [`ui`] draws it.
 

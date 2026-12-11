@@ -2,9 +2,7 @@
 //! `getifaddrs`.
 
 use std::collections::HashMap;
-use std::ffi::CStr;
 use std::fs;
-use std::net::Ipv6Addr;
 
 use super::read_trimmed;
 use crate::config::model::Network as NetCfg;
@@ -62,7 +60,7 @@ fn parse_dev(text: &str) -> Vec<(String, Counters)> {
 }
 
 /// Whether an interface passes the config's filters.
-fn wanted(name: &str, is_loopback: bool, cfg: &NetCfg) -> bool {
+pub(crate) fn wanted(name: &str, is_loopback: bool, cfg: &NetCfg) -> bool {
     if !cfg.interfaces.is_empty() {
         // An explicit list overrides every other filter.
         return cfg.interfaces.iter().any(|i| i == name);
@@ -154,8 +152,17 @@ struct Addresses {
     ipv6: Option<String>,
 }
 
-/// Maps interface names to their first IPv4 and preferred IPv6 addresses.
+#[cfg(not(unix))]
 fn ip_addresses() -> HashMap<String, Addresses> {
+    HashMap::new()
+}
+
+/// Maps interface names to their first IPv4 and preferred IPv6 addresses.
+#[cfg(unix)]
+fn ip_addresses() -> HashMap<String, Addresses> {
+    use std::ffi::CStr;
+    use std::net::Ipv6Addr;
+
     let mut out = HashMap::new();
     let mut head: *mut libc::ifaddrs = std::ptr::null_mut();
 

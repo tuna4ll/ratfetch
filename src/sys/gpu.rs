@@ -232,6 +232,73 @@ impl PciIds {
     }
 }
 
+/// Adapters in `ioreg -rd1 -c <class>` output, the macOS registry dump.
+///
+/// Apple Silicon names its GPU on the `IOAccelerator` node, with a string
+/// `model` and a core count; Intel Macs name theirs on the `IOPCIDevice`
+/// whose `IOName` is `display`, as a data blob `<"...">`.
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+pub(crate) fn parse_ioreg(text: &str) -> Vec<Gpu> {
+    let mut out: Vec<Gpu> = Vec::new();
+    for node in text.split("+-o ").skip(1) {
+        let field = |key: &str| {
+            node.lines().find_map(|line| {
+                let value = line.trim().strip_prefix(&format!("\"{key}\" = "))?;
+                Some(
+                    value
+                        .trim_matches(|c| c == '<' || c == '>' || c == '"')
+                        .to_string(),
+                )
+            })
+        };
+        let is_pci = node.contains("<class IOPCIDevice");
+        if is_pci && field("IOName").as_deref() != Some("display") {
+            continue;
+        }
+        let Some(mut model) = field("model").filter(|m| !m.is_empty()) else {
+            continue;
+        };
+        if let Some(cores) = field("gpu-core-count") {
+            model = format!("{model} ({cores} cores)");
+        }
+        if !out.iter().any(|g| g.model == model) {
+            out.push(Gpu {
+                card: format!("gpu{}", out.len()),
+                model,
+                ..Gpu::default()
+            });
+        }
+    }
+    out
+}
+
+/// Adapters in `reg query <display class key> /s /v DriverDesc` output.
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+pub(crate) fn parse_reg_query(text: &str) -> Vec<Gpu> {
+    let mut out: Vec<Gpu> = Vec::new();
+    for line in text.lines() {
+        let Some(rest) = line.trim().strip_prefix("DriverDesc") else {
+            continue;
+        };
+        let Some((_, name)) = rest.split_once("REG_SZ") else {
+            continue;
+        };
+        let model = name.trim().to_string();
+        // Present in every remote session, and never the GPU doing the work.
+        if model.is_empty() || model.contains("Remote Display") {
+            continue;
+        }
+        if !out.iter().any(|g| g.model == model) {
+            out.push(Gpu {
+                card: format!("gpu{}", out.len()),
+                model,
+                ..Gpu::default()
+            });
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -306,5 +373,47 @@ mod tests {
         // Headless machines and containers have no /sys/class/drm.
         let _ = list();
         let _ = stats();
+    }
+
+    #[test]
+    fn reads_gpus_from_ioreg() {
+        let apple = r#"+-o AGXAcceleratorG14X  <class AGXAcceleratorG14X, id 0x1000005b6, registered>
+    {
+      "IOClass" = "AGXAcceleratorG14X"
+      "gpu-core-count" = 10
+      "model" = "Apple M2"
+    }
+"#;
+        let intel = r#"+-o GFX0@2  <class IOPCIDevice, id 0x100000213, registered>
+    {
+      "IOName" = "display"
+      "model" = <"Intel UHD Graphics 630">
+    }
++-o ARPT@0  <class IOPCIDevice, id 0x100000214, registered>
+    {
+      "IOName" = "pci14e4,43a0"
+      "model" = <"Broadcom Wi-Fi">
+    }
+"#;
+        let labels = |text| parse_ioreg(text).iter().map(Gpu::label).collect::<Vec<_>>();
+        assert_eq!(labels(apple), ["Apple M2 (10 cores)"]);
+        assert_eq!(labels(intel), ["Intel UHD Graphics 630"]);
+        assert!(parse_ioreg("").is_empty());
+    }
+
+    #[test]
+    fn reads_gpus_from_the_windows_registry() {
+        let text = "\r
+HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}\\0000\r
+    DriverDesc    REG_SZ    NVIDIA GeForce RTX 3080\r
+\r
+HKEY_LOCAL_MACHINE\\SYSTEM\\CurrentControlSet\\Control\\Class\\{4d36e968-e325-11ce-bfc1-08002be10318}\\0001\r
+    DriverDesc    REG_SZ    Microsoft Remote Display Adapter\r
+\r
+End of search: 2 match(es) found.\r
+";
+        let gpus = parse_reg_query(text);
+        assert_eq!(gpus.len(), 1);
+        assert_eq!(gpus[0].label(), "NVIDIA GeForce RTX 3080");
     }
 }

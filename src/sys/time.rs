@@ -26,7 +26,11 @@ impl DateTime {
         let mut tm = std::mem::MaybeUninit::<libc::tm>::uninit();
         // SAFETY: localtime_r writes into the buffer we own and returns null
         // on failure, which is the only case we have to guard.
+        #[cfg(unix)]
         let ok = unsafe { !libc::localtime_r(&epoch, tm.as_mut_ptr()).is_null() };
+        // The Windows CRT spells it localtime_s, arguments swapped, 0 on success.
+        #[cfg(windows)]
+        let ok = unsafe { libc::localtime_s(tm.as_mut_ptr(), &epoch) } == 0;
         if !ok {
             return Self {
                 year: 1970,

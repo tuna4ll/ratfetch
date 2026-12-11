@@ -1,7 +1,6 @@
 //! Distribution, kernel and account facts.
 
 use std::collections::HashMap;
-use std::ffi::CStr;
 use std::fs;
 
 use super::{env, read_trimmed};
@@ -92,6 +91,14 @@ fn arch() -> Option<String> {
     if let Some(a) = read_trimmed("/proc/sys/kernel/arch") {
         return Some(a);
     }
+    #[cfg(not(unix))]
+    return Some(std::env::consts::ARCH.to_string());
+    #[cfg(unix)]
+    uname_machine()
+}
+
+#[cfg(unix)]
+fn uname_machine() -> Option<String> {
     let mut buf = std::mem::MaybeUninit::<libc::utsname>::uninit();
     // SAFETY: uname fills the buffer it is handed and reports failure.
     let ok = unsafe { libc::uname(buf.as_mut_ptr()) } == 0;
@@ -116,11 +123,18 @@ pub fn hostname() -> String {
 
 /// The current user's login name.
 pub fn username() -> String {
-    if let Some(u) = env("USER").or_else(|| env("LOGNAME")) {
+    // USERNAME is the Windows spelling.
+    if let Some(u) = env("USER")
+        .or_else(|| env("LOGNAME"))
+        .or_else(|| env("USERNAME"))
+    {
         return u;
     }
     // SAFETY: getpwuid returns a pointer into a static buffer, or null.
+    #[cfg(unix)]
     unsafe {
+        use std::ffi::CStr;
+
         let pw = libc::getpwuid(libc::geteuid());
         if !pw.is_null() && !(*pw).pw_name.is_null() {
             if let Ok(name) = CStr::from_ptr((*pw).pw_name).to_str() {
@@ -197,6 +211,7 @@ pub fn logged_in_users() -> usize {
 }
 
 /// Turns a NUL-terminated C char array into a String.
+#[cfg(unix)]
 fn c_str(buf: &[libc::c_char]) -> String {
     let bytes: Vec<u8> = buf
         .iter()

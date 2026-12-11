@@ -1,8 +1,6 @@
 //! Mounted filesystems, from `/proc/mounts` plus `statvfs`.
 
 use std::collections::HashSet;
-use std::ffi::CString;
-use std::fs;
 
 use super::percent;
 use crate::config::model::Disks as DiskCfg;
@@ -81,8 +79,9 @@ fn unescape(s: &str) -> String {
 // casts are load-bearing on other targets even where clippy sees them as
 // redundant here.
 #[allow(clippy::unnecessary_cast)]
+#[cfg(unix)]
 fn usage(mount: &str) -> Option<(u64, u64, u64)> {
-    let path = CString::new(mount).ok()?;
+    let path = std::ffi::CString::new(mount).ok()?;
     let mut stat = std::mem::MaybeUninit::<libc::statvfs>::uninit();
     // SAFETY: statvfs writes only into the buffer we pass and reports failure.
     if unsafe { libc::statvfs(path.as_ptr(), stat.as_mut_ptr()) } != 0 {
@@ -104,8 +103,9 @@ fn usage(mount: &str) -> Option<(u64, u64, u64)> {
 }
 
 /// Lists the filesystems a config asks for.
+#[cfg(unix)]
 pub fn list(cfg: &DiskCfg) -> Vec<Disk> {
-    let text = fs::read_to_string("/proc/mounts").unwrap_or_default();
+    let text = std::fs::read_to_string("/proc/mounts").unwrap_or_default();
     collect(&parse_mounts(&text), cfg, usage)
 }
 

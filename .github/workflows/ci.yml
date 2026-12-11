@@ -17,8 +17,16 @@ env:
 
 jobs:
   check:
-    name: fmt, clippy and tests
-    runs-on: ubuntu-latest
+    name: fmt, clippy and tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # macos-latest is Apple Silicon, macos-15-intel the last x86_64 image.
+        os: [ubuntu-latest, macos-latest, macos-15-intel, windows-latest]
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v5
 
@@ -41,18 +49,31 @@ jobs:
       - name: Release build
         run: cargo build --release --locked
 
-      # The collectors read /proc and /sys, so a smoke test on the runner is
-      # worth more than it costs.
+      # The collectors read the live system, so a smoke test on each runner
+      # is worth more than it costs.
       - name: Smoke test
         run: |
+          ./target/release/ratfetch --diagnose
+          ./target/release/ratfetch --format plain
+          ./target/release/ratfetch --format json > snapshot.json
+          python3 -c 'import json; json.load(open("snapshot.json"))'
+          ./target/release/ratfetch --once --format tui > /dev/null
           ./target/release/ratfetch --check-config
           ./target/release/ratfetch --list-themes
           test "$(./target/release/ratfetch --list-logos | wc -l)" -gt 500
           ./target/release/ratfetch --once > /dev/null
 
   msrv:
-    name: minimum supported rust version
-    runs-on: ubuntu-latest
+    name: minimum supported rust version (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        # Each platform pulls in its own dependencies.
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v5
 

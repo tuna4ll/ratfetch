@@ -14,17 +14,31 @@ process table, filesystems and interfaces, all refreshing while you watch.
 
 - **Live, not a snapshot.** Everything re-reads on a configurable interval.
 - **527 logos**, the full set vendored from fastfetch, with their original
-  colour palettes. Auto-detected from `/etc/os-release`, or pick your own.
+  colour palettes. Auto-detected from `/etc/os-release` (or the macOS /
+  Windows version), or pick your own.
 - **Four tabs** — overview, processes, filesystems, interfaces.
 - **13 built-in themes**, plus per-role colour overrides. The default is
   `mono`, so the interface borrows your terminal's colours and the logo is the
   only thing on screen with a palette of its own.
 - **A config system that tells you when you get it wrong**, with the file, the
   line, and a "did you mean" for every closed vocabulary in the schema.
-- **No `sysinfo` crate.** `/proc` and `/sys` are read directly, so the numbers
-  come from where the kernel actually puts them.
+- **Linux, macOS and Windows.** On Linux, `/proc` and `/sys` are read
+  directly, so the numbers come from where the kernel actually puts them.
+  macOS and Windows have no such files; there the collectors go through the
+  `sysinfo` crate plus a few native calls (IOKit for the battery, CoreGraphics
+  and GDI for display modes).
 
-Linux only — the collectors are built on `/proc` and `/sys`.
+### Platform notes
+
+Everything works on all three, with these gaps outside Linux:
+
+- **GPU telemetry** (usage, VRAM, temperature, power) is Linux only; the GPU
+  name is still shown.
+- **Logged-in users** always reads 1.
+- **Threads** on macOS only count processes you may inspect, so root-owned
+  processes show 0.
+- **Temperatures** on Windows need an elevated shell, and are often missing.
+- **Load average** is not a Windows concept; sysinfo approximates it.
 
 ## Install
 
@@ -32,14 +46,22 @@ Linux only — the collectors are built on `/proc` and `/sys`.
 curl -fsSL https://tuna4ll.github.io/ratfetch/install.sh | sh
 ```
 
-That picks the right prebuilt binary for your architecture and libc, verifies
-its checksum against the release's `SHA256SUMS`, and installs it to
-`~/.local/bin` (or `/usr/local/bin` when run as root). `RATFETCH_VERSION`,
-`RATFETCH_INSTALL_DIR` and `RATFETCH_NO_MODIFY_PATH` override the defaults.
-The script is [`install.sh`](install.sh) in this repo — read it before piping
-it to a shell, as you should with any installer.
+On Windows, in PowerShell:
 
-Prebuilt for `x86_64` and `aarch64`, gnu and musl.
+```powershell
+irm https://tuna4ll.github.io/ratfetch/install.ps1 | iex
+```
+
+The shell script runs on Linux and macOS. Each picks the right prebuilt binary for your platform, verifies
+its checksum against the release's `SHA256SUMS`, and installs it to
+`~/.local/bin` (or `/usr/local/bin` when run as root; on Windows,
+`%LOCALAPPDATA%\Programs\ratfetch`). `RATFETCH_VERSION`,
+`RATFETCH_INSTALL_DIR` and `RATFETCH_NO_MODIFY_PATH` override the defaults.
+The scripts are [`install.sh`](install.sh) and [`install.ps1`](install.ps1) in
+this repo — read them before piping them to a shell, as you should with any
+installer.
+
+Prebuilt for `x86_64` and `aarch64`: Linux (gnu and musl), macOS and Windows.
 
 ### Manual setup
 
@@ -97,7 +119,7 @@ ratfetch --list-logos | fzf   # browse what is bundled
 | `r` | reload the config |
 | `/` / `ctrl+u` | filter / clear the process list |
 | `enter` / `t` | process details / tree view |
-| `x` | confirm and send SIGTERM to the selected process |
+| `x` | confirm and send SIGTERM (Windows: TerminateProcess) to the selected process |
 | `i` / `e` | full system information / error history |
 
 All of them are rebindable.
@@ -119,6 +141,11 @@ Files are merged in order, and each one may be partial:
 ```
 /etc/ratfetch/config.toml  →  ~/.config/ratfetch/config.toml  →  --set key=value
 ```
+
+The user file lives in the platform's config directory: on macOS that is
+`~/Library/Application Support/ratfetch/config.toml`, on Windows
+`%APPDATA%\ratfetch\config.toml`. `ratfetch --generate-config` writes it
+there.
 
 `--config PATH` replaces the first two. `--no-config` skips them all.
 

@@ -337,15 +337,16 @@ pub fn signal_confirm(frame: &mut Frame, area: Rect, app: &App) {
     let Some(process) = app.selected_process() else {
         return;
     };
+    let signal = crate::sys::TERMINATE_SIGNAL;
     text_popup(
         frame,
         area,
         app,
-        " Send SIGTERM? ",
+        &format!(" Send {signal}? "),
         vec![
             Line::from(format!("Terminate {} ({})?", process.name, process.pid)),
             Line::from(""),
-            Line::from("y send SIGTERM    n/esc cancel"),
+            Line::from(format!("y send {signal}    n/esc cancel")),
         ],
     );
 }

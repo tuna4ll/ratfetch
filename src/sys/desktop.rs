@@ -26,7 +26,7 @@ impl Environment {
 }
 
 /// The login shell, by name.
-fn shell() -> String {
+pub(crate) fn shell() -> String {
     // $SHELL is the login shell, which is what a fetch tool is expected to
     // report even when run from a subshell.
     env("SHELL")
@@ -39,7 +39,7 @@ fn shell() -> String {
 }
 
 /// Terminal emulators recognised by process name.
-const TERMINALS: [&str; 26] = [
+pub(crate) const TERMINALS: [&str; 26] = [
     "alacritty",
     "kitty",
     "wezterm-gui",
@@ -70,7 +70,7 @@ const TERMINALS: [&str; 26] = [
 
 /// Names that are shells or multiplexers rather than terminals, so the walk
 /// up the process tree keeps going past them.
-const TRANSPARENT: [&str; 12] = [
+pub(crate) const TRANSPARENT: [&str; 12] = [
     "bash", "zsh", "fish", "sh", "dash", "ksh", "tcsh", "nu", "elvish", "tmux", "screen",
     "ratfetch",
 ];
@@ -83,7 +83,7 @@ fn terminal() -> String {
     }
 
     // Walk up the process tree until something looks like an emulator.
-    let mut pid = unsafe { libc::getppid() };
+    let mut pid = parent_pid();
     for _ in 0..12 {
         if pid <= 1 {
             break;
@@ -97,7 +97,7 @@ fn terminal() -> String {
         }
         if !TRANSPARENT.contains(&name.as_str()) && !name.starts_with("login") {
             // An unrecognised non-shell ancestor is most likely the terminal.
-            if pid != unsafe { libc::getppid() } {
+            if pid != parent_pid() {
                 return tidy_terminal(&name);
             }
         }
@@ -110,7 +110,7 @@ fn terminal() -> String {
     env("TERM").unwrap_or_else(|| "unknown".to_string())
 }
 
-fn tidy_terminal(name: &str) -> String {
+pub(crate) fn tidy_terminal(name: &str) -> String {
     match name {
         "gnome-terminal-server" => "gnome-terminal".to_string(),
         "wezterm-gui" => "wezterm".to_string(),
@@ -120,8 +120,16 @@ fn tidy_terminal(name: &str) -> String {
     }
 }
 
+/// This process's parent; 0 where the platform has no cheap answer.
+fn parent_pid() -> i32 {
+    #[cfg(unix)]
+    return std::os::unix::process::parent_id() as i32;
+    #[cfg(not(unix))]
+    0
+}
+
 /// The parent of a pid, from field four of `/proc/<pid>/stat`.
-fn ppid(pid: libc::pid_t) -> Option<libc::pid_t> {
+fn ppid(pid: i32) -> Option<i32> {
     let stat = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
     // The comm field is parenthesised and may contain spaces, so parsing has
     // to resume after the last ')'.

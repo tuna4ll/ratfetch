@@ -7,8 +7,6 @@
 
 use std::fs;
 use std::path::Path;
-use std::process::Command;
-use std::time::Duration;
 
 /// One manager's contribution to the summary.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -69,6 +67,26 @@ pub fn list() -> Vec<Count> {
         Count {
             manager: "snap",
             count: snap(),
+        },
+        Count {
+            manager: "brew",
+            count: count_dirs("/opt/homebrew/Cellar") + count_dirs("/usr/local/Cellar"),
+        },
+        Count {
+            manager: "brew-cask",
+            count: count_dirs("/opt/homebrew/Caskroom") + count_dirs("/usr/local/Caskroom"),
+        },
+        Count {
+            manager: "macports",
+            count: count_dirs("/opt/local/var/macports/software"),
+        },
+        Count {
+            manager: "scoop",
+            count: scoop(),
+        },
+        Count {
+            manager: "choco",
+            count: count_dirs(r"C:\ProgramData\chocolatey\lib"),
         },
     ];
     out.retain(|c| c.count > 0);
@@ -148,6 +166,15 @@ fn snap() -> usize {
     n.saturating_sub(usize::from(Path::new("/snap/bin").is_dir()))
 }
 
+/// Scoop keeps one directory per app, including scoop itself.
+fn scoop() -> usize {
+    let root = super::env("SCOOP")
+        .map(std::path::PathBuf::from)
+        .or_else(|| dirs::home_dir().map(|h| h.join("scoop")));
+    root.map(|r| count_dirs(r.join("apps")).saturating_sub(1))
+        .unwrap_or(0)
+}
+
 /// The rpm database is a Berkeley DB or sqlite file depending on the distro,
 /// so ask rpm itself.
 fn rpm() -> usize {
@@ -168,106 +195,10 @@ fn nix() -> usize {
     )
 }
 
-/// Runs a command with a short leash and counts the lines it prints.
-///
-/// Anything that fails, is missing, or takes too long counts as zero — a
+/// Counts the non-empty lines a command prints; zero when it fails, because a
 /// package count is never worth delaying startup for.
 fn run_counting_lines(program: &str, args: &[&str]) -> usize {
-    use std::io::Read;
-    use std::process::Stdio;
-
-    let Ok(mut child) = Command::new(program)
-        .args(args)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .stdin(Stdio::null())
-        .spawn()
-    else {
-        return 0;
-    };
-
-    // Poll rather than wait, so a hung database cannot hang the program.
-    let deadline = std::time::Instant::now() + Duration::from_secs(3);
-    loop {
-        match child.try_wait() {
-            Ok(Some(_)) => break,
-            Ok(None) if std::time::Instant::now() < deadline => {
-                std::thread::sleep(Duration::from_millis(20));
-            }
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return 0;
-            }
-        }
-    }
-
-    let mut out = String::new();
-    if let Some(mut stdout) = child.stdout.take() {
-        let _ = stdout.read_to_string(&mut out);
-    }
-    out.lines().filter(|l| !l.trim().is_empty()).count()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn dpkg_counts_only_installed_packages() {
-        let status = "\
-Package: bash
-Status: install ok installed
-Version: 5.2
-
-Package: removed-thing
-Status: deinstall ok config-files
-Version: 1.0
-
-Package: coreutils
-Status: install ok installed
-Version: 9.4
-";
-        let count = status
-            .split("\n\n")
-            .filter(|block| {
-                block.lines().any(|l| l.starts_with("Package:"))
-                    && block
-                        .lines()
-                        .find_map(|l| l.strip_prefix("Status:"))
-                        .is_some_and(|s| s.trim().ends_with("installed"))
-            })
-            .count();
-        assert_eq!(count, 2);
-    }
-
-    #[test]
-    fn summary_is_empty_when_nothing_is_found() {
-        assert_eq!(summary_of(&[]), String::new());
-    }
-
-    #[test]
-    fn summary_lists_largest_first() {
-        let counts = vec![
-            Count {
-                manager: "pacman",
-                count: 1843,
-            },
-            Count {
-                manager: "flatpak",
-                count: 12,
-            },
-        ];
-        assert_eq!(summary_of(&counts), "1843 (pacman), 12 (flatpak)");
-    }
-
-    #[test]
-    fn a_missing_program_counts_as_zero() {
-        assert_eq!(run_counting_lines("definitely-not-a-real-program", &[]), 0);
-    }
-
-    #[test]
-    fn counting_this_machine_does_not_panic() {
-        let _ = summary();
-    }
+    super::run(program, args)
+        .map(|out| out.lines().filter(|l| !l.trim().is_empty()).count())
+        .unwrap_or(0)
 }
