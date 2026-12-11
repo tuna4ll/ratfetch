@@ -276,14 +276,7 @@ pub(crate) fn parse_ioreg(text: &str) -> Vec<Gpu> {
 #[cfg_attr(target_os = "linux", allow(dead_code))]
 pub(crate) fn parse_reg_query(text: &str) -> Vec<Gpu> {
     let mut out: Vec<Gpu> = Vec::new();
-    for line in text.lines() {
-        let Some(rest) = line.trim().strip_prefix("DriverDesc") else {
-            continue;
-        };
-        let Some((_, name)) = rest.split_once("REG_SZ") else {
-            continue;
-        };
-        let model = name.trim().to_string();
+    for model in super::reg_values(text, "DriverDesc") {
         // Present in every remote session, and never the GPU doing the work.
         if model.is_empty() || model.contains("Remote Display") {
             continue;

@@ -151,7 +151,18 @@ fn cpu_info(sys: &System) -> cpu::CpuInfo {
     let threads = cpus.len().max(1);
     let model = cpus
         .first()
-        .map(|c| cpu::tidy_model(c.brand()))
+        .map(|c| c.brand().to_string())
+        .filter(|m| !m.trim().is_empty())
+        // sysinfo reads the brand through cpuid, which ARM does not have;
+        // Windows keeps the name in the registry instead.
+        .or_else(|| {
+            let key = r"HKLM\HARDWARE\DESCRIPTION\System\CentralProcessor\0";
+            let out = super::run("reg", &["query", key, "/v", "ProcessorNameString"])?;
+            super::reg_values(&out, "ProcessorNameString")
+                .into_iter()
+                .next()
+        })
+        .map(|m| cpu::tidy_model(&m))
         .filter(|m| !m.is_empty())
         .unwrap_or_else(|| "Unknown CPU".to_string());
     cpu::CpuInfo {

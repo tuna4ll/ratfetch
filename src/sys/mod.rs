@@ -308,6 +308,18 @@ pub(crate) fn run(program: &str, args: &[&str]) -> Option<String> {
     reader.join().ok()
 }
 
+/// The `REG_SZ` data of every `name` value in `reg query` output.
+#[cfg_attr(target_os = "linux", allow(dead_code))]
+pub(crate) fn reg_values(text: &str, name: &str) -> Vec<String> {
+    text.lines()
+        .filter_map(|line| {
+            let rest = line.trim().strip_prefix(name)?;
+            let (_, data) = rest.split_once("REG_SZ")?;
+            Some(data.trim().to_string())
+        })
+        .collect()
+}
+
 /// Reads a file containing a single integer.
 pub(crate) fn read_u64(path: impl AsRef<Path>) -> Option<u64> {
     read_trimmed(path)?.parse().ok()
