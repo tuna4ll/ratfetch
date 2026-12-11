@@ -54,7 +54,8 @@ try {
     try { Invoke-WebRequest "$base/SHA256SUMS" -OutFile $sums -UseBasicParsing }
     catch { Fail "could not download SHA256SUMS - refusing an unverified install." }
 
-    $line = Get-Content $sums | Where-Object { $_ -match "\s$([regex]::Escape("$name.zip"))$" } | Select-Object -First 1
+    # sha256sum marks files hashed in binary mode with a leading "*".
+    $line = Get-Content $sums | Where-Object { $_ -match "\s\*?$([regex]::Escape("$name.zip"))$" } | Select-Object -First 1
     if (-not $line) { Fail "SHA256SUMS has no entry for $name.zip." }
     $expected = ($line -split "\s+")[0].ToLower()
     $actual = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
